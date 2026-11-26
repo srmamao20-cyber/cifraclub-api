@@ -1,10 +1,14 @@
 """CifraClub Module"""
 
+import re
+
 from bs4 import BeautifulSoup
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 
 CIFRACLUB_URL = "https://www.cifraclub.com.br/"
 
@@ -21,33 +25,44 @@ class CifraClub():
     def cifra(self, artist: str, song: str) -> dict:
         """Lê a página HTML e extrai a cifra e meta dados da música."""
         result = {}
-
-        url = CIFRACLUB_URL + artist + "/" + song
+        url = CIFRACLUB_URL + artist + "/" + song + "/"
         result['cifraclub_url'] = url
         try:
             self.driver.get(url)
-            self.get_details(result)
-            self.get_cifra(result)
-            self.driver.quit()
-        except: # pylint: disable=bare-except
-            # NoSuchElementException
-            result['error'] = "error description"
-
+            WebDriverWait(self.driver, 25).until(
+                EC.presence_of_element_located((By.TAG_NAME, "pre"))
+            )
+            soup = BeautifulSoup(self.driver.page_source, 'html.parser')
+            self.get_details(soup, result)
+            self.get_cifra(soup, result)
+        except Exception as exc:  # pylint: disable=broad-except
+            result['error'] = str(exc)[:300] or "erro ao ler a cifra"
+        finally:
+            try:
+                self.driver.quit()
+            except Exception:  # pylint: disable=broad-except
+                pass
         return result
 
-    def get_details(self, result):
+    def get_details(self, soup, result):
         """Obtêm os meta dados da música"""
-        content = self.driver.find_element(By.CLASS_NAME, 'cifra').get_attribute('outerHTML')
-        soup = BeautifulSoup(content, 'html.parser')
-        result['name'] = soup.find('h1', class_='t1').text
-        result['artist'] = soup.find('h2', class_='t3').text
+        h1 = soup.find('h1')
+        result['name'] = h1.get_text(" ", strip=True) if h1 else ""
+        result['artist'] = ""
+        for h2 in soup.find_all('h2'):
+            if 'u-srOnly' not in (h2.get('class') or []):
+                result['artist'] = h2.get_text(" ", strip=True)
+                break
+        match = re.search(
+            r'(?:youtube\.com/(?:embed/|watch\?v=)|ytimg\.com/vi/|youtube\.com/vi/)([\w-]{11})',
+            str(soup),
+        )
+        if match:
+            result['youtube_url'] = f"https://www.youtube.com/watch?v={match.group(1)}"
 
-        img_youtube = soup.find('div', class_='player-placeholder').img['src']
-        cod = img_youtube.split('/vi/')[1].split('/')[0]
-        result['youtube_url'] = f"https://www.youtube.com/watch?v={cod}"
-
-    def get_cifra(self, result):
+    def get_cifra(self, soup, result):
         """Obtêm a cifra da música e converte para json"""
-        content = self.driver.find_element(By.CLASS_NAME, 'cifra_cnt').get_attribute('outerHTML')
-        soup = BeautifulSoup(content, 'html.parser')
-        result['cifra'] = soup.find('pre').text.split('\n')
+        pre = soup.find('pre')
+        text = pre.get_text() if pre else ""
+        text = text.replace('\u200b', '')
+        result['cifra'] = text.split('\n')
