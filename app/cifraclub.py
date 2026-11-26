@@ -3,14 +3,20 @@
 from bs4 import BeautifulSoup
 from selenium import webdriver
 from selenium.webdriver.common.by import By
-from selenium.webdriver.common.desired_capabilities import DesiredCapabilities
+from selenium.webdriver.firefox.options import Options
+from selenium.webdriver.firefox.service import Service
 
 CIFRACLUB_URL = "https://www.cifraclub.com.br/"
+
 
 class CifraClub():
     """CifraClub Class"""
     def __init__(self):
-        self.driver = webdriver.Remote("http://selenium:4444/wd/hub", DesiredCapabilities.FIREFOX)
+        options = Options()
+        options.add_argument("-headless")
+        self.driver = webdriver.Firefox(
+            service=Service("/usr/local/bin/geckodriver"), options=options
+        )
 
     def cifra(self, artist: str, song: str) -> dict:
         """Lê a página HTML e extrai a cifra e meta dados da música."""
